@@ -1,0 +1,93 @@
+name: Build TV Moonlight
+on: workflow_dispatch
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: moonlight-stream/moonlight-android
+          ref: v12.2
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Patch Back button
+        run: |
+          cat > patch.py <<'PY'
+          p = 'app/src/main/java/com/limelight/Game.java'
+          s = open(p, encoding='utf-8').read()
+
+          def add(signature, body):
+              global s
+              head = signature + ' {\n'
+              assert s.count(head) == 1, signature
+              s = s.replace(head, head + body)
+
+          cond = '''        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK
+                      && (event.getSource() & InputDevice.SOURCE_GAMEPAD) != InputDevice.SOURCE_GAMEPAD
+                      && (event.getSource() & InputDevice.SOURCE_MOUSE) != InputDevice.SOURCE_MOUSE
+                      && (event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) == 0) {
+          '''
+
+          add('public boolean handleKeyDown(KeyEvent event)', cond + '''            if (event.getEventTime() - event.getDownTime() >= 800) {
+                          finish();
+                      }
+                      return true;
+                  }
+          ''')
+
+          add('public boolean handleKeyUp(KeyEvent event)', cond + '''            if (event.getEventTime() - event.getDownTime() < 800 && !event.isCanceled()) {
+                          short esc = keyboardTranslator.translate(KeyEvent.KEYCODE_ESCAPE, event.getDeviceId());
+                          conn.sendKeyboardInput(esc, KeyboardPacket.KEY_DOWN, (byte) 0, (byte) 0);
+                          conn.sendKeyboardInput(esc, KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
+                      }
+                      return true;
+                  }
+          ''')
+          open(p, 'w', encoding='utf-8').write(s)
+          def insert(path, anchor, code):
+              t = open(path, encoding='utf-8').read()
+              assert t.count(anchor) >= 1, anchor
+              t = t.replace(anchor, anchor + code, 1)
+              open(path, 'w', encoding='utf-8').write(t)
+
+          # Remember the last stream
+          insert('app/src/main/java/com/limelight/Game.java',
+                 'int appId = Game.this.getIntent().getIntExtra(EXTRA_APP_ID, StreamConfiguration.INVALID_APP_ID);\n',
+                 '''        getSharedPreferences("tv", MODE_PRIVATE).edit()
+                          .putString("uuid", getIntent().getStringExtra(EXTRA_PC_UUID))
+                          .putString("app", Integer.toString(appId))
+                          .putString("name", appName)
+                          .apply();
+          ''')
+
+          # Start menu: connect or settings
+          insert('app/src/main/java/com/limelight/PcView.java',
+                 'inForeground = true;\n',
+                 '''
+                  final android.content.SharedPreferences tv = getSharedPreferences("tv", MODE_PRIVATE);
+                  if (savedInstanceState == null && Intent.ACTION_MAIN.equals(getIntent().getAction())
+                          && tv.getString("uuid", null) != null) {
+                      new android.app.AlertDialog.Builder(this)
+                              .setItems(new CharSequence[]{"Подключиться к ПК", "Настройки", "Список ПК"}, (dialog, which) -> {
+                                  if (which == 0) {
+                                      startActivity(new Intent(this, ShortcutTrampoline.class)
+                                              .putExtra(AppView.UUID_EXTRA, tv.getString("uuid", null))
+                                              .putExtra(Game.EXTRA_APP_ID, tv.getString("app", null))
+                                              .putExtra(Game.EXTRA_APP_NAME, tv.getString("name", null)));
+                                  } else if (which == 1) {
+                                      startActivity(new Intent(this, com.limelight.preferences.StreamSettings.class));
+                                  }
+                              })
+                              .show();
+                  }
+          ''')
+          PY
+          python3 patch.py
+      - run: ./gradlew assembleNonRootDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moonlight-tv-apk
+          path: app/build/outputs/apk/nonRoot/debug/*.apk
