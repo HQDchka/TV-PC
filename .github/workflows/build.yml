@@ -32,6 +32,7 @@ jobs:
                       case KeyEvent.KEYCODE_DPAD_LEFT:
                       case KeyEvent.KEYCODE_DPAD_RIGHT:
                           remoteKey = event.getKeyCode(); break;
+                      case KeyEvent.KEYCODE_BUTTON_A:
                       case KeyEvent.KEYCODE_DPAD_CENTER:
                       case KeyEvent.KEYCODE_ENTER:
                           remoteKey = KeyEvent.KEYCODE_ENTER; break;
@@ -41,7 +42,6 @@ jobs:
                           remoteKey = KeyEvent.KEYCODE_SPACE; break;
                   }
                   if (remoteKey != 0
-                          && (event.getSource() & InputDevice.SOURCE_GAMEPAD) != InputDevice.SOURCE_GAMEPAD
                           && (event.getSource() & InputDevice.SOURCE_MOUSE) != InputDevice.SOURCE_MOUSE
                           && (event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) == 0) {
                       short code = keyboardTranslator.translate(remoteKey, event.getDeviceId());
