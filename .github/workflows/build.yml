@@ -25,28 +25,51 @@ jobs:
               assert s.count(head) == 1, signature
               s = s.replace(head, head + body)
 
-          cond = '''        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK
-                      && (event.getSource() & InputDevice.SOURCE_GAMEPAD) != InputDevice.SOURCE_GAMEPAD
-                      && (event.getSource() & InputDevice.SOURCE_MOUSE) != InputDevice.SOURCE_MOUSE
-                      && (event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) == 0) {
+          keys = '''        int remoteKey = 0;
+                  switch (event.getKeyCode()) {
+                      case KeyEvent.KEYCODE_DPAD_UP:
+                      case KeyEvent.KEYCODE_DPAD_DOWN:
+                      case KeyEvent.KEYCODE_DPAD_LEFT:
+                      case KeyEvent.KEYCODE_DPAD_RIGHT:
+                          remoteKey = event.getKeyCode(); break;
+                      case KeyEvent.KEYCODE_DPAD_CENTER:
+                      case KeyEvent.KEYCODE_ENTER:
+                          remoteKey = KeyEvent.KEYCODE_ENTER; break;
+                      case KeyEvent.KEYCODE_BACK:
+                          remoteKey = KeyEvent.KEYCODE_ESCAPE; break;
+                      case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
+                          remoteKey = KeyEvent.KEYCODE_SPACE; break;
+                  }
+                  if (remoteKey != 0
+                          && (event.getSource() & InputDevice.SOURCE_GAMEPAD) != InputDevice.SOURCE_GAMEPAD
+                          && (event.getSource() & InputDevice.SOURCE_MOUSE) != InputDevice.SOURCE_MOUSE
+                          && (event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) == 0) {
+                      short code = keyboardTranslator.translate(remoteKey, event.getDeviceId());
+                      boolean back = event.getKeyCode() == KeyEvent.KEYCODE_BACK;
+                      boolean longPress = event.getEventTime() - event.getDownTime() >= 800;
           '''
 
-          add('public boolean handleKeyDown(KeyEvent event)', cond + '''            if (event.getEventTime() - event.getDownTime() >= 800) {
+          add('public boolean handleKeyDown(KeyEvent event)', keys + '''            if (!back) {
+                          conn.sendKeyboardInput(code, KeyboardPacket.KEY_DOWN, (byte) 0, (byte) 0);
+                      } else if (longPress) {
                           finish();
                       }
                       return true;
                   }
           ''')
 
-          add('public boolean handleKeyUp(KeyEvent event)', cond + '''            if (event.getEventTime() - event.getDownTime() < 800 && !event.isCanceled()) {
-                          short esc = keyboardTranslator.translate(KeyEvent.KEYCODE_ESCAPE, event.getDeviceId());
-                          conn.sendKeyboardInput(esc, KeyboardPacket.KEY_DOWN, (byte) 0, (byte) 0);
-                          conn.sendKeyboardInput(esc, KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
+          add('public boolean handleKeyUp(KeyEvent event)', keys + '''            if (back && !longPress && !event.isCanceled()) {
+                          conn.sendKeyboardInput(code, KeyboardPacket.KEY_DOWN, (byte) 0, (byte) 0);
+                      }
+                      if (!back || (!longPress && !event.isCanceled())) {
+                          conn.sendKeyboardInput(code, KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
                       }
                       return true;
                   }
           ''')
+
           open(p, 'w', encoding='utf-8').write(s)
+
           def insert(path, anchor, code):
               t = open(path, encoding='utf-8').read()
               assert t.count(anchor) >= 1, anchor
