@@ -47,21 +47,25 @@ jobs:
                       short code = keyboardTranslator.translate(remoteKey, event.getDeviceId());
                       boolean back = event.getKeyCode() == KeyEvent.KEYCODE_BACK;
                       boolean longPress = event.getEventTime() - event.getDownTime() >= 800;
+                      boolean ok = remoteKey == KeyEvent.KEYCODE_ENTER;
           '''
 
-          add('public boolean handleKeyDown(KeyEvent event)', keys + '''            if (!back) {
+          add('public boolean handleKeyDown(KeyEvent event)', keys + '''            if (!back && !ok) {
                           conn.sendKeyboardInput(code, KeyboardPacket.KEY_DOWN, (byte) 0, (byte) 0);
-                      } else if (longPress) {
+                      } else if (back && longPress) {
                           finish();
                       }
                       return true;
                   }
           ''')
 
-          add('public boolean handleKeyUp(KeyEvent event)', keys + '''            if (back && !longPress && !event.isCanceled()) {
+          add('public boolean handleKeyUp(KeyEvent event)', keys + '''            if (ok && longPress) {
+                          code = keyboardTranslator.translate(KeyEvent.KEYCODE_F8, event.getDeviceId());
+                      }
+                      if (((back && !longPress) || ok) && !event.isCanceled()) {
                           conn.sendKeyboardInput(code, KeyboardPacket.KEY_DOWN, (byte) 0, (byte) 0);
                       }
-                      if (!back || (!longPress && !event.isCanceled())) {
+                      if ((!back && !ok) || (!event.isCanceled() && !(back && longPress))) {
                           conn.sendKeyboardInput(code, KeyboardPacket.KEY_UP, (byte) 0, (byte) 0);
                       }
                       return true;
